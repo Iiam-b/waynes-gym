@@ -82,7 +82,7 @@ function up(p, to) { if (p.s) settle(p.s); p.s = null; p.next = to || free(p); p
 // training partner: jogs after you, then stands by and cheers
 function trot(p, dt, clock, far) {
   if (p.s) { settle(p.s); p.s = null } const tx = me.position.x, ty = -me.position.z, tf = me.position.y > H * .6 ? 1 : 0, stairs = me.position.y > .05 && me.position.y < H - .05; p.re = (p.re || 0) - dt;
-  const gap = Math.hypot(p.x - tx, p.y - ty) + Math.abs(p.h - me.position.y) * 2, busy = k.busy(); if (gap > (busy ? 1.9 : 1.7) + (p.slot || 0) * .9 && !p.path && !stairs && p.re <= 0) { p.re = .7; p.path = c.leg({ p: [p.x, p.y], f: p.h > H * .6 ? 1 : 0 }, { p: [tx, ty], f: tf }); p.d = 0 }
+  const gap = Math.hypot(p.x - tx, p.y - ty) + Math.abs(p.h - me.position.y) * 2, busy = k.busy(); if (gap > (busy ? 1.9 : 1.7) + (p.slot || 0) * .9 && !p.path && !stairs && p.re <= 0) { p.re = .7; p.path = k.out?.() ? [[p.x, p.y, 0], [tx, ty, 0]] : c.leg({ p: [p.x, p.y], f: p.h > H * .6 ? 1 : 0 }, { p: [tx, ty], f: tf }); p.d = 0 }
   if (p.path) { const L = c.len(p.path); p.d += dt * (gap > 6 ? 5.6 : 4.2); const q = c.along(p.path, p.d), z = c.along(p.path, p.d + .3); p.x = q.p.x; p.y = -q.p.z; p.h = q.h ?? q.p.y; if (z.p.distanceTo(q.p) > .02) p.face += turn(Math.atan2(z.p.x - q.p.x, z.p.z - q.p.z) - p.face) * Math.min(1, dt * 10); p.go = (p.go || 0) + dt * 4.2; p.f = p.h > H * .6 ? 1 : 0; if (p.d >= L || Math.hypot(p.x - tx, p.y - ty) < 1.3 + (p.slot || 0) * .8 && Math.abs(p.h - me.position.y) < .3) p.path = null; if (p.re <= 0 && gap > 2 && !stairs && p.h < .05 | p.h > H - .05) p.path = null; return k.strideO(p.go, 4.2, p.build, 1) }
   for (const q of people) if (q !== p && q.pal && q.follow && !q.path) { const dx = p.x - q.x, dy = p.y - q.y, d = Math.hypot(dx, dy); if (d < .75) { const a = d > .02 ? Math.atan2(dy, dx) : p.slot * 2, s = .5 * dt, nx = p.x + Math.cos(a) * s, ny = p.y + Math.sin(a) * s; if (!k.cell || k.cell(nx, ny, p.f) > .5) { p.x = nx; p.y = ny } } }
   p.face += turn(Math.atan2(tx - p.x, -(ty - p.y)) - p.face) * Math.min(1, dt * 6); if (p.cheer > 0) { p.cheer -= dt; const o = k.idleO(clock, p.build), u = Math.abs(Math.sin(clock * 9)); o.h = [[.2, 1.28 + .05 * u, .36], [-.2 + .12 * u, 1.28 + .05 * u, .38]]; return o } return k.idleO(clock + 2, p.build) }
@@ -91,7 +91,7 @@ let n = 0;
 function update(dt, clock, party, lite) {
   if (!people) return; n++;
   for (const p of people) {
-    const far = Math.hypot(p.x - me.position.x, -p.y - me.position.z), hide = p.f === 1 && !c.F[1].visible || lite && far > 13; p.root.visible = !hide && !p.gone; p.wave = Math.max(0, p.wave - dt); p.t += dt; let o = null;
+    const far = Math.hypot(p.x - me.position.x, -p.y - me.position.z), hide = !!k.out?.() !== (p.x < -.4 || p.y < -.5) || p.f === 1 && !c.F[1].visible && !k.out?.() || lite && far > (p.pose ? 60 : 13); p.root.visible = !hide && !p.gone; p.wave = Math.max(0, p.wave - dt); p.t += dt; let o = null;
     if (p.pose) o = p.pose(clock);
     else if (p.follow) o = trot(p, dt, clock, far);
     else if (p.s) { // training

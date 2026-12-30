@@ -126,6 +126,8 @@ kbd{font:800 15px Figtree,system-ui,sans-serif;background:#fff;color:#16171a;bor
 
 #lvl{grid-row:1/5}#me .fl{display:flex;justify-content:space-between;gap:6px;font-size:13px;margin-top:4px;white-space:nowrap}#me .fl span:last-child{color:#d5d6d9;font-weight:400;overflow:hidden;text-overflow:ellipsis}#fd i{background:#f0a23b}
 
+#fade{position:absolute;inset:0;background:#0b0c0d;opacity:0;pointer-events:none}#fade.go{animation:fade .5s ease-out}@keyframes fade{from{opacity:1}}
+
 /* website: profiles, rooms and scores */
 #title [hidden]{display:none!important}#hud{position:relative;z-index:1}.sheet{z-index:3}
 #title input,#game input{font:600 17px Figtree,system-ui,sans-serif;min-height:48px;border-radius:12px;border:2px solid #9a968c;background:#fff;color:#16171a;padding:0 14px;-webkit-user-select:text;user-select:text;pointer-events:auto;touch-action:auto;min-width:0}
