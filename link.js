@@ -2,7 +2,7 @@
    First choice is a direct connection (WebRTC, introduced by PeerJS). When two networks won't allow that, messages go
    through a free public relay instead, scrambled with a key made from the room code.
    One browser holds the room. If it drops out, another takes over; if two ever hold the same room, they merge. */
-const ROOM = { prefix: 'waynes-gym-wf-', max: 6, version: 2, relays: ['wss://broker.emqx.io:8084/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ...window.WAYNE_ROOM };
+const ROOM = { prefix: 'waynes-gym-wf-', max: 6, version: 2, relays: ['wss://broker.emqx.io:8084/mqtt', 'wss://mqtt.eclipseprojects.io/mqtt', 'wss://broker.hivemq.com:8884/mqtt'], ...window.WAYNE_ROOM };
 const rid = n => Array.from(crypto.getRandomValues(new Uint8Array(n)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join('');
 
 // just enough MQTT to publish and subscribe over a web socket
