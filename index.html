@@ -4,7 +4,7 @@
 
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="stylesheet" href="fonts.css">
-<link rel="stylesheet" href="game.css">
+<link rel="stylesheet" href="game.css?v=1c222ded">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#fff,#1b1c1e);--ink:light-dark(#1b1c1e,#f4f3f1);--soft:light-dark(#5b5d61,#b3b5b9);--line:light-dark(#dddcd9,#37393d);--stage:light-dark(#e9e7e3,#101112);--fill:light-dark(#f3f2ef,#27292c);--red:#d9261c;--blue:light-dark(#0072b8,#4cbcff)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -119,12 +119,13 @@ html,body{height:100dvh;overscroll-behavior:none}body{display:block;position:fix
 <div id="body"></div><section id="card" hidden></section></aside>
 <script src="three.min.js"></script>
 <script src="OrbitControls.js"></script>
-<script src="crew.js"></script>
-<script src="detail.js"></script>
-<script src="lot.js"></script>
+<script src="crew.js?v=986dc7fa"></script>
+<script src="detail.js?v=1d843e65"></script>
+<script src="lot.js?v=8bcf317f"></script>
 <script src="peerjs.min.js"></script>
-<script src="net.js"></script>
-<script src="game.js"></script>
+<script src="link.js?v=e586d28e"></script>
+<script src="net.js?v=c9d1b159"></script>
+<script src="game.js?v=cfcb86a4"></script>
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');

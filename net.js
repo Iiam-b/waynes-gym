@@ -1,41 +1,6 @@
 /* Wayne's Gym: playing together. Browsers talk straight to each other (WebRTC, through PeerJS); nobody signs in.
    One player's browser holds the room and passes messages on. If they leave, someone else's takes over. */
-const ROOM = { prefix: 'waynes-gym-wf-', max: 6, version: 1, ...window.WAYNE_ROOM };
-
-/* ---------- the connection ---------- */
-class Link {
-  constructor(on) { this.on = on; this.role = 'off'; this.conns = new Map(); this.run = 0; this.me = Array.from(crypto.getRandomValues(new Uint8Array(6)), x => 'abcdefghijkmnpqrstuvwxyz23456789'[x % 32]).join(''); this.peer = null;
-    setInterval(() => this.beat(), 2000); document.addEventListener('visibilitychange', () => document.hidden || this.beat()) }
-  // the same steps whether starting, joining or finding the room again: whoever gets the code first holds the room
-  async open(code, first) { const run = ++this.run; this.close(); this.code = code; this.role = 'finding'; this.on.state('finding'); let stuck = 0; const t0 = Date.now();
-    for (let n = 0; run === this.run; n++) {
-      const claim = first ? n % 2 === 0 : n % 2 === 1, got = await (claim ? this.claim(run) : this.connect(run)); if (run !== this.run) return; if (got === 'ok') return; if (got === 'full') { this.role = 'off'; return this.on.state('full') }
-      if (got === 'slow') stuck++; if (got === 'offline' && n > 3 || Date.now() - t0 > 80000) { this.role = 'off'; return this.on.state(got === 'offline' ? 'offline' : 'blocked') } if (stuck === 2) this.on.state('stuck');
-      await new Promise(f => setTimeout(f, got === 'offline' ? 1500 : 250 + Math.random() * 500)) } }
-  make(id) { return id ? new Peer(id, ROOM.server) : new Peer(ROOM.server) }
-  claim(run) { return new Promise(done => { const p = this.make(ROOM.prefix + this.code); const end = v => { clearTimeout(t); if (v !== 'ok' || run !== this.run) p.destroy(); done(v) }, t = setTimeout(() => end('offline'), 9000);
-    p.on('error', e => { if (this.peer === p) return; end(e.type === 'unavailable-id' ? 'taken' : 'offline') });
-    p.on('open', () => { if (this.peer === p) return; if (run !== this.run) return end('old'); this.peer = p; this.role = 'host'; this.last = Date.now(); end('ok'); this.on.state('host') });
-    p.on('disconnected', () => { if (this.peer === p && !p.destroyed) setTimeout(() => { if (this.peer === p && !p.destroyed && p.disconnected) p.reconnect() }, 1500) });
-    p.on('connection', q => { q.on('data', m => this.fromGuest(q, m)); q.on('close', () => this.lost(q)); q.on('error', () => this.lost(q)) }) }) }
-  connect(run) { return new Promise(done => { const p = this.make(); let q = null, open = false; const end = v => { clearTimeout(t); if (v !== 'ok' || run !== this.run) p.destroy(); done(v) }, t = setTimeout(() => end(open ? 'slow' : 'offline'), 9000);
-    p.on('error', e => { if (this.peer === p) return; end(e.type === 'peer-unavailable' ? 'none' : open ? 'slow' : 'offline') });
-    p.on('open', () => { if (this.peer === p) return; open = true; q = p.connect(ROOM.prefix + this.code, { serialization: 'json', reliable: true }); q.on('open', () => q.send({ k: 'hello', v: ROOM.version, i: this.me, ...this.on.hello() }));
-      q.on('data', m => { if (run !== this.run) return; this.last = Date.now(); if (m?.k === 'welcome') { this.peer = p; this.up = q; this.role = 'guest'; end('ok'); this.on.state('guest'); this.on.welcome(m) } else if (m?.k === 'full') end('full'); else if (this.up === q) this.on.data(m) });
-      q.on('close', () => { if (this.up === q && run === this.run) this.again(); else end('slow') }) }) }) }
-  again() { if (this.role !== 'guest' && this.role !== 'host') return; this.on.state('again'); const i = this.on.order(); setTimeout(() => {}, 0); const run = this.run; this.role = 'finding'; setTimeout(() => { if (run === this.run) this.open(this.code, i === 0) }, 200 + i * 700) }
-  fromGuest(q, m) { if (!m || typeof m !== 'object') return; q.seen = Date.now();
-    if (m.k === 'hello') { if (this.conns.size >= ROOM.max - 1 || m.v !== ROOM.version || typeof m.i !== 'string') { q.send({ k: 'full' }); return setTimeout(() => q.close(), 500) } const i = m.i.slice(0, 12); if (i === this.me) return q.close(); const old = this.conns.get(i); if (old && old !== q) { old.who = null; old.close() } q.who = i; this.conns.set(i, q); q.send({ ...this.on.world(), k: 'welcome' }); this.pass({ ...m, k: 'in', i }, i); return this.on.data({ ...m, k: 'in', i }) }
-    if (!q.who || m.k === 'in' || m.k === 'out' || m.k === 'welcome') return; m.i = q.who; if (m.k === 'h') return; if (m.to && m.to !== this.me) return this.put(this.conns.get(m.to), m); if (!m.to) this.pass(m, q.who); this.on.data(m) }
-  lost(q) { const i = q.who; if (!i || this.conns.get(i) !== q) return; this.conns.delete(i); q.who = null; this.pass({ k: 'out', i }); this.on.data({ k: 'out', i }) }
-  put(q, m) { if (!q?.open) return; if (m.k === 's' && (q.dataChannel?.bufferedAmount || 0) > 60000) return; try { q.send(m) } catch {} }
-  pass(m, but) { for (const [i, q] of this.conns) if (i !== but) this.put(q, m) }
-  send(m) { m.i = this.me; if (this.role === 'host') m.to ? this.put(this.conns.get(m.to), m) : this.pass(m); else if (this.role === 'guest') this.put(this.up, m) }
-  beat() { const now = Date.now(); if (this.role === 'host') { this.pass({ k: 'h' }); for (const q of [...this.conns.values()]) if (now - q.seen > 20000) { q.close(); this.lost(q) } } else if (this.role === 'guest') { this.put(this.up, { k: 'h' }); if (now - this.last > 9000) { this.up?.close(); if (this.role === 'guest') this.again() } } }
-  close() { const p = this.peer; this.peer = this.up = null; for (const q of this.conns.values()) { q.who = null } this.conns.clear(); p?.destroy() }
-  leave() { this.run++; if (this.role !== 'off') this.send({ k: 'bye' }); this.role = 'off'; this.close() }
-}
-
+/* the connection itself is in link.js */
 /* ---------- the room, as the game sees it ---------- */
 window.WayneNet = G => {
 const { T, c, crew, loads, by, $, esc, put, cap, shout, say2, sfx, clamp, mix, turn, V, carts } = G, WHO = ['wayne', 'liam', 'chris'], BN = c.bones().BN, now = () => performance.now();
@@ -64,12 +29,12 @@ function dressUp(p, m) { p.n = clean(m.n) || 'Friend'; p.tag.lastChild.textConte
 function gone(i, quietly) { const p = people.get(i); if (!p) return; people.delete(i); if (p.shown) free(p); p.tag.remove(); crew.unguest(p); if (!quietly) feed(`${p.n} left`); if (G.ex?.duel?.p === p) { G.ex.duel.over = .01; G.leave(); say2(`${p.n} left`) } if (invite?.i === i) { invite = null; if (G.panel === 'ask') G.shut() } quiet(); friendsUI() }
 const sendGhost = () => { const t = G.st.lap, g = G.ghost(); if (t && link.role !== 'off') send({ k: 'lap', t, g, old: 1 }) };
 const quiet = () => crew.alone(!!room && status !== 'off');
-function snap(p, m) { const b = unpack(m.b); if (!b || !Array.isArray(m.p)) return; const at = now(); const off = at - num(m.t, 0, 1e12); p.off = p.off === null || Math.abs(off - p.off) > 3000 ? off : Math.min(p.off + .4, off); p.last = at;
+function snap(p, m) { const b = unpack(m.b); if (!b || !Array.isArray(m.p)) return; const at = now(); const off = at - num(m.t, 0, 1e12); p.off = p.off === null || Math.abs(off - p.off) > 3000 ? off : Math.min(p.off + .4, off); const gap = Math.min(400, Math.max(30, at - p.last)); p.gap = p.gap ? p.gap + (gap - p.gap) * .08 : 80; p.last = at;
   const v = (j, k, i) => b[j * 7 + i] / k; p.snaps.push({ t: m.t + p.off, x: num(m.p[0], -60, 60), y: num(m.p[1], -60, 60), h: num(m.p[2], -1, 30), f: num(m.p[3]), z: num(m.p[4], .2, 2.2) || 1, s: num(m.p[5], 0, 12), P: [num(m.P?.[0], -60, 60), num(m.P?.[1], -2, 30), num(m.P?.[2], -60, 60)], b, m: Array.isArray(m.m) ? m.m : null, c: Array.isArray(m.c) ? m.c.map(x => num(x)) : null, seat: num(m.e, 0, 2) | 0, sk: num(m.ek, 0, 5) | 0, q: m.q === undefined ? null : num(m.q, -1e4, 1e5), d: !!m.d }); if (p.snaps.length > 12) p.snaps.shift() }
 const qa = new T.Quaternion(), qb = new T.Quaternion(), pa = V(), pb = V();
 const free = p => { crew.settle(by[p.shown]); p.shown = null; p.props.clear(); p.propK = null };
 function show(p, clock) {
-  const S = p.snaps, t = now() - 110; while (S.length > 2 && S[1].t <= t) S.shift(); const a = S[0], b = S[1] || a; if (!a) { p.gone = true; return } let k = a === b ? 1 : clamp((t - a.t) / Math.max(1, b.t - a.t), 0, 1.25); if (Math.hypot(a.x - b.x, a.y - b.y) > 2.5) k = k < 1 ? 0 : 1; const L = (x, y) => x + (y - x) * k, s = k < .5 ? a : b;
+  const S = p.snaps, t = now() - clamp((p.gap || 60) * 1.8, 110, 420); while (S.length > 2 && S[1].t <= t) S.shift(); const a = S[0], b = S[1] || a; if (!a) { p.gone = true; return } let k = a === b ? 1 : clamp((t - a.t) / Math.max(1, b.t - a.t), 0, 1.25); if (Math.hypot(a.x - b.x, a.y - b.y) > 2.5) k = k < 1 ? 0 : 1; const L = (x, y) => x + (y - x) * k, s = k < .5 ? a : b;
   p.gone = false; p.x = L(a.x, b.x); p.y = L(a.y, b.y); p.h = L(a.h, b.h); p.f = p.h > G.H * .6 ? 1 : 0; p.face = a.f + turn(b.f - a.f) * k; p.size = L(a.z, b.z); p.speed = b.s; p.seat = b.seat; p.duel = b.d; p.drive = !!b.c; p.sk = b.sk; p.kp = b.q;
   if (b.c && a.c) { p.cart = b.c.map((v, i) => i === 2 ? a.c[2] + turn(v - a.c[2]) * k : L(a.c[i], v)) } else p.cart = b.c;
   const far = Math.hypot(p.x - G.pos()[0], p.y - G.pos()[1]), away = (p.x < -.4 || p.y < -.5) !== !!G.out, hide = away || p.f === 1 && !G.out && !c.F[1].visible || G.touch && far > (G.out ? 90 : 22); p.root.visible = !hide; p.props.visible = !hide;
@@ -107,14 +72,14 @@ const TELL = { s(p, m) { snap(p, m) }, look(p, m) { dressUp(p, m) },
   busy(p) { if (asked === p.id) { asked = null; say2(`${p.n} is busy right now`) } }, no(p) { if (asked === p.id) { asked = null; say2(`${p.n} said not now`) } },
   ok(p) { if (asked !== p.id) return; asked = null; G.shut(); if (G.ex) G.leave(); if (G.cut || G.race) return send({ k: 'dq', to: p.id }); G.duelStart(p, 1); if (G.ex?.duel?.p !== p) send({ k: 'dq', to: p.id }) },
   dn(p, m) { const D = G.ex?.duel; if (D?.p !== p || D.over) return; D.theirs = num(m.n, 0, 10) | 0; sfx.tap(); G.duelUI() }, dq(p) { const D = G.ex?.duel; if (D?.p === p && !D.over) { D.over = .01; G.leave(); say2(`${p.n} pulled out`) } } };
-function got(m) { if (m.k === 'in') { setTimeout(sendGhost, 1500); clearTimeout(late.get(m.i)); late.delete(m.i); const known = people.has(m.i); arrive(m.i, known ? { ...m, say: 0 } : m); return friendsUI() } if (m.k === 'out' || m.k === 'bye') { const p = people.get(m.i); if (p && !late.has(m.i)) { p.away = 1; if (m.k === 'bye') gone(m.i); else late.set(m.i, setTimeout(() => { late.delete(m.i); gone(m.i) }, 6000)) } return } const p = people.get(m.i); if (p && Object.hasOwn(TELL, m.k)) { if (late.has(m.i)) { clearTimeout(late.get(m.i)); late.delete(m.i) } p.away = 0; TELL[m.k](p, m) } }
+function got(m) { if (m.k === 'in') { setTimeout(sendGhost, 1500); clearTimeout(late.get(m.i)); late.delete(m.i); const known = people.has(m.i); arrive(m.i, known ? { ...m, say: 0 } : m); return friendsUI() } if (m.k === 'out' || m.k === 'bye') { const p = people.get(m.i); if (p && !late.has(m.i)) { p.away = 1; if (m.k === 'bye') { gone(m.i); if (m.i === holder) link.again() } else late.set(m.i, setTimeout(() => { late.delete(m.i); gone(m.i) }, 6000)) } return } const p = people.get(m.i); if (p && Object.hasOwn(TELL, m.k)) { if (late.has(m.i)) { clearTimeout(late.get(m.i)); late.delete(m.i) } p.away = 0; TELL[m.k](p, m) } }
 
 /* ---------- on screen ---------- */
 let lines = [];
 const feed = t => { lines.push([t, now() + 6500]); if (lines.length > 4) lines.shift(); drawFeed() }, drawFeed = () => { $('feed').innerHTML = lines.map(l => `<span>${esc(l[0])}</span>`).join('') };
 function ask(t, d, yes, y, n) { G.open('ask'); put('at', t); put('ad', d); put('ay', yes); $('ay').onclick = () => { G.shut(); y() }; $('an').onclick = () => { G.shut(); n?.() } }
 const url = () => location.href.split('#')[0] + '#room=' + room;
-function friendsUI() { put('bPals', room ? `${people.size + 1} here` : 'Friends'); if (G.panel !== 'pals') return; $('pOff').hidden = !!room; $('pOn').hidden = !room; if (!room) return; put('pCode', room); put('pState', { host: people.size ? 'Everyone’s connected.' : 'The room is open. Send the link to your friends.', guest: 'You’re in.', finding: 'Connecting…', again: 'Finding the room again…', stuck: 'Still trying to get through…' }[status] || ''); const row = (n, w, l) => `<li><b>${esc(n)}</b><span>${cap(w)}, level ${l}</span></li>`; $('pList').innerHTML = row(nameOf(G.st.who) + ' (you)', G.st.who, G.st.lvl) + [...people.values()].map(p => row(p.n, p.who, p.st?.lvl || 1)).join(''); $('pRace').disabled = $('pKart').disabled = !people.size }
+function friendsUI() { put('bPals', room ? `${people.size + 1} here` : 'Friends'); if (G.panel !== 'pals') return; $('pOff').hidden = !!room; $('pOn').hidden = !room; if (!room) return; put('pCode', room); put('pState', { host: people.size ? 'Everyone’s connected.' : 'The room is open. Send the link to your friends.', guest: link.how === 'relay' ? 'You’re in, through the backup connection.' : 'You’re in.', finding: 'Connecting…', again: 'Finding the room again…', stuck: 'Still trying to get through…' }[status] || ''); const row = (n, w, l) => `<li><b>${esc(n)}</b><span>${cap(w)}, level ${l}</span></li>`; $('pList').innerHTML = row(nameOf(G.st.who) + ' (you)', G.st.who, G.st.lvl) + [...people.values()].map(p => row(p.n, p.who, p.st?.lvl || 1)).join(''); $('pRace').disabled = $('pKart').disabled = !people.size }
 const SAY = ['Let’s go!', 'Spot me?', 'Massive!', 'Snack run', 'One more set', 'I’m the biggest here'];
 function talkTo(t) { t = clean(t, 80); if (!t) return; send({ k: 'say', t }); feed(`You: ${t}`); $('pText').value = ''; G.shut() }
 const share = async () => { const d = { title: 'Wayne’s Gym', text: 'Come and train with me', url: url() }; try { if (navigator.share && G.touch) return await navigator.share(d); await navigator.clipboard.writeText(d.url); put('pShare', 'Link copied'); setTimeout(() => put('pShare', 'Share the link'), 1800) } catch (e) { if (e?.name !== 'AbortError') prompt('Copy this link', d.url) } };
